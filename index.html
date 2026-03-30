@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WordFlow - Autocomplete Puzzle</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;600;800&display=swap');
+        
+        body {
+            font-family: 'Lexend', sans-serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+            overflow-x: hidden;
+            display: flex;
+            min-height: 100vh;
+        }
+
+        .input-glow:focus {
+            outline: none;
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.2);
+        }
+
+        .success-flash {
+            animation: successPulse 0.5s ease-out;
+        }
+
+        @keyframes successPulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.03); background-color: #f0fdf4; border-color: #86efac; }
+            100% { transform: scale(1); }
+        }
+
+        .shake {
+            animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+
+        #history-sidebar {
+            transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            width: 320px;
+        }
+
+        .sidebar-collapsed {
+            transform: translateX(100%);
+        }
+
+        .filter-btn.active {
+            background-color: #3b82f6;
+            color: white;
+            border-color: #3b82f6;
+        }
+
+        #history-content::-webkit-scrollbar {
+            width: 4px;
+        }
+        #history-content::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 10px;
+        }
+
+        .hidden-el { display: none !important; }
+
+        @media (max-width: 768px) {
+            #history-sidebar { width: 100%; z-index: 100; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Toggle Button -->
+    <button id="toggle-history" class="fixed top-6 right-6 z-[110] bg-white border border-slate-200 p-3 rounded-2xl shadow-xl hover:shadow-2xl transition-all active:scale-90">
+        <svg id="toggle-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="text-blue-600"><path d="M12 20v-6M9 20v-10M6 20v-4M15 20v-12M18 20v-16"/></svg>
+    </button>
+
+    <!-- Main Game Context -->
+    <div id="main-wrapper" class="flex-1 flex flex-col items-center p-6 transition-all duration-300">
+        <header class="w-full max-w-md flex justify-between items-center mb-10">
+            <div>
+                <h1 class="text-4xl font-extrabold text-blue-600 tracking-tighter">WordFlow</h1>
+                <p class="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em]">Autocomplete Engine</p>
+            </div>
+            <div class="bg-white px-4 py-2 rounded-2xl shadow-sm border border-slate-100 text-right">
+                <div class="text-[10px] font-bold text-slate-400 uppercase">Score</div>
+                <div id="score" class="text-2xl font-black text-slate-800 tabular-nums">0</div>
+            </div>
+        </header>
+
+        <main class="w-full max-w-md flex flex-col gap-8">
+            <!-- Progress -->
+            <div class="w-full bg-slate-200 h-2.5 rounded-full p-0.5 overflow-hidden">
+                <div id="progress-bar" class="bg-blue-500 h-full rounded-full transition-all duration-700 shadow-[0_0_10px_rgba(59,130,246,0.5)]" style="width: 0%"></div>
+            </div>
+
+            <!-- Card -->
+            <div id="puzzle-card" class="bg-white border-2 border-slate-100 rounded-[2.5rem] p-10 shadow-xl flex flex-col items-center gap-8 relative">
+                <div class="absolute top-6 left-8 px-3 py-1 bg-slate-100 rounded-full text-[9px] font-black text-slate-500 uppercase tracking-widest" id="category-label">Level 1: Basic</div>
+                
+                <div class="flex items-center gap-1 mt-6">
+                    <span id="prefix" class="text-5xl font-extrabold text-slate-300 italic select-none"></span>
+                    <input type="text" id="word-input" autocomplete="off" spellcheck="false"
+                        class="w-32 text-center text-5xl font-black text-blue-600 border-b-8 border-blue-100 bg-transparent input-glow uppercase transition-all"
+                        placeholder="?">
+                    <span id="suffix" class="text-5xl font-extrabold text-slate-300 italic select-none"></span>
+                </div>
+
+                <div class="bg-blue-50/50 p-4 rounded-2xl w-full">
+                    <p id="hint-text" class="text-slate-600 text-center text-sm font-medium leading-relaxed italic">
+                        Loading hint...
+                    </p>
+                </div>
+
+                <button id="submit-btn" class="w-full py-5 bg-slate-900 text-white rounded-3xl font-black text-lg hover:bg-blue-600 transition-all active:scale-95 shadow-lg shadow-slate-200">
+                    SUBMIT WORD
+                </button>
+            </div>
+
+            <div id="completed-list" class="flex flex-wrap gap-2 justify-center min-h-[40px]"></div>
+        </main>
+    </div>
+
+    <!-- History Sidebar -->
+    <aside id="history-sidebar" class="fixed right-0 top-0 h-full bg-white border-l border-slate-100 shadow-[-10px_0_30px_rgba(0,0,0,0.03)] z-[100] flex flex-col sidebar-collapsed">
+        <div class="p-8 border-b border-slate-50 bg-white sticky top-0 z-10">
+            <h2 class="text-2xl font-black text-slate-800 mb-1">Trial Log</h2>
+            <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mb-6">Performance History</p>
+            
+            <div class="flex gap-2 p-1 bg-slate-100 rounded-xl">
+                <button onclick="setFilter('all')" class="filter-btn active flex-1 text-[10px] font-black py-2 rounded-lg uppercase transition-all" id="filter-all">All</button>
+                <button onclick="setFilter('success')" class="filter-btn flex-1 text-[10px] font-black py-2 rounded-lg uppercase transition-all" id="filter-success">Wins</button>
+                <button onclick="setFilter('fail')" class="filter-btn flex-1 text-[10px] font-black py-2 rounded-lg uppercase transition-all" id="filter-fail">Fails</button>
+            </div>
+        </div>
+        
+        <div id="history-content" class="flex-1 overflow-y-auto p-6 flex flex-col gap-4">
+            <!-- Items injected by JS -->
+        </div>
+
+        <div class="p-6 border-t border-slate-50 bg-slate-50/50 flex justify-between items-center">
+            <button id="clear-history" class="text-[10px] font-black text-slate-400 hover:text-red-500 transition-colors uppercase tracking-widest">Clear Records</button>
+            <div class="flex items-center gap-2">
+                <span id="history-count" class="text-[10px] font-black text-blue-600 bg-blue-50 px-3 py-1.5 rounded-full border border-blue-100">0 TRIALS</span>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Overlay -->
+    <div id="level-overlay" class="fixed inset-0 bg-blue-600/95 flex flex-col items-center justify-center z-[200] hidden-el animate__animated animate__fadeIn">
+        <div id="overlay-icon" class="text-8xl mb-6">✨</div>
+        <h2 id="overlay-title" class="text-5xl font-black text-white mb-2 tracking-tighter">Brilliant!</h2>
+        <p id="level-summary" class="text-blue-100 mb-10 text-xl font-medium">You've mastered this flow.</p>
+        <button id="next-level-btn" class="px-12 py-5 bg-white text-blue-600 rounded-full font-black text-xl hover:bg-blue-50 shadow-2xl transition-all active:scale-95">
+            Continue Journey
+        </button>
+    </div>
+
+    <script>
+        const levels = [
+            {
+                name: "The Beginning",
+                words: [
+                    { full: "GARDEN", pre: "GAR", mid: "DE", suf: "N", hint: "A plot of ground where flowers or vegetables are grown." },
+                    { full: "COFFEE", pre: "COF", mid: "FE", suf: "E", hint: "A dark brown drink made from roasted beans." },
+                    { full: "WIZARD", pre: "WI", mid: "ZAR", suf: "D", hint: "A man who has magical powers." },
+                    { full: "BRIGHT", pre: "B", mid: "RIGH", suf: "T", hint: "Giving out or reflecting a lot of light." }
+                ]
+            },
+            {
+                name: "Living World",
+                words: [
+                    { full: "DOLPHIN", pre: "DOL", mid: "PH", suf: "IN", hint: "A highly intelligent sea mammal." },
+                    { full: "VOLCANO", pre: "VOL", mid: "CAN", suf: "O", hint: "A mountain with a hole through which lava can erupt." },
+                    { full: "FOREST", pre: "FO", mid: "RES", suf: "T", hint: "A large area covered chiefly with trees." },
+                    { full: "JUNGLE", pre: "JU", mid: "NG", suf: "LE", hint: "An area of land overgrown with dense forest and tangled vegetation." }
+                ]
+            },
+            {
+                name: "Human Craft",
+                words: [
+                    { full: "ROCKET", pre: "RO", mid: "CKE", suf: "T", hint: "A vehicle used for traveling to space." },
+                    { full: "GUITAR", pre: "GUI", mid: "TA", suf: "R", hint: "A musical instrument with strings." },
+                    { full: "BOTTLE", pre: "BO", mid: "TT", suf: "LE", hint: "A container with a narrow neck, used for liquids." },
+                    { full: "HAMMER", pre: "HA", mid: "MME", suf: "R", hint: "A tool with a heavy metal head used for hitting nails." }
+                ]
+            }
+        ];
+
+        let state = {
+            levelIdx: 0,
+            wordIdx: 0,
+            score: 0,
+            trials: [],
+            filter: 'all',
+            isFinished: false
+        };
+
+        // Cache elements
+        const els = {
+            score: document.getElementById('score'),
+            progress: document.getElementById('progress-bar'),
+            prefix: document.getElementById('prefix'),
+            suffix: document.getElementById('suffix'),
+            hint: document.getElementById('hint-text'),
+            input: document.getElementById('word-input'),
+            submit: document.getElementById('submit-btn'),
+            category: document.getElementById('category-label'),
+            card: document.getElementById('puzzle-card'),
+            list: document.getElementById('completed-list'),
+            overlay: document.getElementById('level-overlay'),
+            next: document.getElementById('next-level-btn'),
+            title: document.getElementById('overlay-title'),
+            icon: document.getElementById('overlay-icon'),
+            sidebar: document.getElementById('history-sidebar'),
+            toggle: document.getElementById('toggle-history'),
+            historyBox: document.getElementById('history-content'),
+            clear: document.getElementById('clear-history'),
+            count: document.getElementById('history-count'),
+            wrapper: document.getElementById('main-wrapper')
+        };
+
+        function init() {
+            state.levelIdx = 0;
+            state.wordIdx = 0;
+            state.score = 0;
+            state.trials = [];
+            state.isFinished = false;
+            
+            els.score.textContent = "0";
+            els.overlay.classList.add('hidden-el');
+            els.list.innerHTML = '';
+            
+            renderHistory();
+            loadCurrent();
+        }
+
+        function loadCurrent() {
+            if (state.levelIdx >= levels.length) return;
+            const word = levels[state.levelIdx].words[state.wordIdx];
+            
+            els.category.textContent = `Level ${state.levelIdx + 1}: ${levels[state.levelIdx].name}`;
+            els.prefix.textContent = word.pre;
+            els.suffix.textContent = word.suf;
+            els.hint.textContent = word.hint;
+            
+            els.input.value = '';
+            els.input.maxLength = word.mid.length;
+            els.input.style.width = Math.max(word.mid.length * 30, 80) + 'px';
+            
+            updateProgress();
+            els.input.focus();
+        }
+
+        function updateProgress() {
+            const level = levels[state.levelIdx];
+            const pct = (state.wordIdx / level.words.length) * 100;
+            els.progress.style.width = `${pct}%`;
+        }
+
+        function setFilter(f) {
+            state.filter = f;
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(`filter-${f}`).classList.add('active');
+            renderHistory();
+        }
+
+        function logTrial(input, isCorrect) {
+            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            state.trials.unshift({
+                display: `${els.prefix.textContent}${input || '?'}${els.suffix.textContent}`,
+                isCorrect,
+                score: state.score,
+                time
+            });
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const filtered = state.trials.filter(t => {
+                if (state.filter === 'all') return true;
+                return state.filter === 'success' ? t.isCorrect : !t.isCorrect;
+            });
+
+            els.count.textContent = `${filtered.length} TRIALS`;
+            els.historyBox.innerHTML = '';
+
+            if (filtered.length === 0) {
+                els.historyBox.innerHTML = `
+                    <div class="flex flex-col items-center justify-center py-20 text-slate-300 opacity-50">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="mb-4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <p class="text-sm italic">Empty log...</p>
+                    </div>
+                `;
+                return;
+            }
+
+            filtered.forEach(t => {
+                const div = document.createElement('div');
+                div.className = `p-4 rounded-3xl border flex flex-col gap-2 animate__animated animate__fadeInUp ${t.isCorrect ? 'bg-green-50 border-green-100' : 'bg-red-50 border-red-100'}`;
+                div.innerHTML = `
+                    <div class="flex justify-between items-center">
+                        <span class="text-[9px] font-black text-slate-400 uppercase tabular-nums">${t.time}</span>
+                        <div class="flex gap-1.5">
+                            <span class="text-[9px] font-black text-slate-400 bg-white px-2 py-0.5 rounded-full border border-slate-100">SCR: ${t.score}</span>
+                            <span class="text-[9px] font-black ${t.isCorrect ? 'text-green-600' : 'text-red-600'} uppercase">${t.isCorrect ? 'SUCCESS' : 'FAILURE'}</span>
+                        </div>
+                    </div>
+                    <div class="text-lg font-black text-slate-700 tracking-tight">${t.display}</div>
+                `;
+                els.historyBox.appendChild(div);
+            });
+        }
+
+        function checkSubmission() {
+            if (state.isFinished) return;
+            
+            const word = levels[state.levelIdx].words[state.wordIdx];
+            const guess = els.input.value.trim().toUpperCase();
+            const isCorrect = guess === word.mid;
+
+            if (isCorrect) {
+                state.score += 100;
+                els.score.textContent = state.score;
+                logTrial(guess, true);
+                
+                els.card.classList.add('success-flash');
+                const badge = document.createElement('span');
+                badge.className = "px-4 py-2 bg-green-100 text-green-700 rounded-2xl text-xs font-black animate__animated animate__bounceIn shadow-sm";
+                badge.textContent = word.full;
+                els.list.appendChild(badge);
+
+                setTimeout(() => {
+                    els.card.classList.remove('success-flash');
+                    state.wordIdx++;
+                    if (state.wordIdx >= levels[state.levelIdx].words.length) {
+                        showOverlay();
+                    } else {
+                        loadCurrent();
+                    }
+                }, 600);
+            } else {
+                logTrial(guess, false);
+                els.card.classList.add('shake');
+                els.input.classList.add('text-red-500', 'border-red-200');
+                setTimeout(() => {
+                    els.card.classList.remove('shake');
+                    els.input.classList.remove('text-red-500', 'border-red-200');
+                    els.input.value = '';
+                    els.input.focus();
+                }, 500);
+            }
+        }
+
+        function showOverlay() {
+            els.progress.style.width = '100%';
+            const isLast = state.levelIdx === levels.length - 1;
+            
+            if (isLast) {
+                state.isFinished = true;
+                els.title.textContent = "WordFlow Master!";
+                els.icon.textContent = "👑";
+                document.getElementById('level-summary').textContent = `Total Score: ${state.score}. You cleared all flows!`;
+                els.next.textContent = "Replay Session";
+            } else {
+                els.title.textContent = "Flow Complete!";
+                els.icon.textContent = "🏆";
+                document.getElementById('level-summary').textContent = `You finished "${levels[state.levelIdx].name}" with ${state.score} points.`;
+                els.next.textContent = "Next Level";
+            }
+            els.overlay.classList.remove('hidden-el');
+        }
+
+        // Event Handlers
+        els.submit.addEventListener('click', checkSubmission);
+        els.next.addEventListener('click', () => {
+            if (state.isFinished) { init(); return; }
+            state.levelIdx++;
+            state.wordIdx = 0;
+            els.overlay.classList.add('hidden-el');
+            els.list.innerHTML = '';
+            loadCurrent();
+        });
+
+        els.input.addEventListener('keypress', e => e.key === 'Enter' && checkSubmission());
+
+        els.toggle.addEventListener('click', () => {
+            els.sidebar.classList.toggle('sidebar-collapsed');
+            const isCol = els.sidebar.classList.contains('sidebar-collapsed');
+            if (window.innerWidth > 768) {
+                els.wrapper.style.marginRight = isCol ? '0' : '320px';
+            }
+        });
+
+        els.clear.addEventListener('click', () => {
+            state.trials = [];
+            renderHistory();
+        });
+
+        // Click outside focusing
+        document.addEventListener('click', e => {
+            if (els.overlay.classList.contains('hidden-el') && 
+                !els.sidebar.contains(e.target) && 
+                !els.toggle.contains(e.target)) {
+                els.input.focus();
+            }
+        });
+
+        window.onload = init;
+    </script>
+</body>
+</html>
